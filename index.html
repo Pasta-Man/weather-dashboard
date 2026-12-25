@@ -90,7 +90,7 @@ body.blacked-out{overflow:hidden;background:#000}
 <article class="panel"><div class="weather-main"><div class="weather-icon" id="weatherIcon" aria-hidden="true">—</div><div class="temp" id="temp">–°</div></div><div class="condition" id="condition">Loading current conditions…</div><div class="weather-meta" id="weatherMeta">—</div>
 <div class="stats"><div class="stat"><div class="stat-title">US AQI</div><div class="stat-value" id="aqi">—</div><span class="aqi-detail" id="aqiDetail">Model estimate</span></div><div class="stat"><div class="stat-title">Sunrise</div><div class="stat-value" id="sunrise">—</div></div><div class="stat"><div class="stat-title">Sunset</div><div class="stat-value" id="sunset">—</div></div></div></article>
 </section>
-<section class="panel hourly-panel"><div class="forecast-header"><h2>Next 48 hours</h2><div class="forecast-nav"><button id="hourPrev" aria-label="Previous hours" disabled>‹</button><button id="hourNow" disabled>Now</button><button id="hourNext" aria-label="Next hours" disabled>›</button></div></div><div id="hourly" class="forecast" tabindex="0" aria-label="Scrollable 48-hour weather forecast"><div class="status">Loading forecast…</div></div></section>
+<section class="panel hourly-panel"><div class="forecast-header"><h2>Next 48 hours</h2><div class="forecast-nav"><button id="hourPrev" aria-label="Previous hours" disabled>‹</button><button id="hourNow" disabled>Now</button><button id="weatherRefresh" title="Refresh weather without reloading the page">Update</button><button id="hourNext" aria-label="Next hours" disabled>›</button></div></div><div id="hourly" class="forecast" tabindex="0" aria-label="Scrollable 48-hour weather forecast"><div class="status">Loading forecast…</div></div></section>
 <section class="panel daily-panel"><h2>7-day forecast</h2><div id="daily" class="forecast daily"><div class="status">Loading forecast…</div></div></section>
 </div>
 <section id="calendarView" class="panel calendar-panel" hidden aria-label="Google Calendar">
@@ -145,7 +145,9 @@ if([95,96,99].includes(code))return ['⛈️','Thunderstorms'];return ['—','Un
 const locationParams=new URLSearchParams({latitude:'39.9526',longitude:'-75.1652',timezone:'America/New_York'});
 const wxURL='https://api.open-meteo.com/v1/forecast?'+locationParams+'&temperature_unit=fahrenheit&wind_speed_unit=mph&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max&forecast_days=7';
 const aqURL='https://air-quality-api.open-meteo.com/v1/air-quality?'+locationParams+'&current=us_aqi';
-let weatherUpdated=null,airUpdated=null,wxError=false,aqError=false;
+let weatherUpdated=null,airUpdated=null,wxError=false,aqError=false,latestWeather=null,forecastHour='',refreshing=false,lastRefreshAttempt=0;
+const phillyClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'});
+function currentForecastHour(now=new Date()){const parts=Object.fromEntries(phillyClock.formatToParts(now).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':00'}
 function updateConnection(){const stamp=d=>d?d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'unavailable';$('connection').textContent='Weather '+stamp(weatherUpdated)+(wxError?' (stale)':'')+' · AQI '+stamp(airUpdated)+(aqError?' (stale)':'');}
 function forecastItem(label,icon,description,temperature,low,rain){const item=document.createElement('div');item.className='forecast-item';
 const add=(cls,txt)=>{let el=document.createElement('div');el.className=cls;el.textContent=txt;item.append(el);return el};
@@ -153,34 +155,43 @@ add('forecast-time',label);const ico=add('forecast-icon',icon);ico.title=descrip
 const t=add('forecast-temp',temperature);if(low!=null){const l=document.createElement('span');l.className='low';l.textContent=' / '+low;t.append(l)}
 add('rain',rain==null?'—':rain+'% rain');return item;
 }
-function renderWeather(w){const c=w.current,d=w.daily,h=w.hourly;if(!c||!d||!h)throw Error('Missing weather data');
-let [icon,desc]=weather(c.weather_code,c.is_day);$('weatherIcon').textContent=icon;$('temp').textContent=temp(c.temperature_2m);$('condition').textContent=desc;$('weatherMeta').textContent='Feels like '+temp(c.apparent_temperature)+(c.wind_speed_10m==null?'':' · Wind '+Math.round(c.wind_speed_10m)+' mph');$('sunrise').textContent=timeFromISO(d.sunrise[0]);$('sunset').textContent=timeFromISO(d.sunset[0]);
-let start=h.time.findIndex(t=>t>=c.time);if(start<0)start=0;
+function renderWeather(w){const c=w.current,d=w.daily,h=w.hourly;if(!c||!d||!h||!Array.isArray(h.time)||!Array.isArray(d.time))throw Error('Missing weather data');
+renderCurrentWeather(w);renderForecast(w);latestWeather=w}
+function renderCurrentWeather(w){const c=w.current;
+let [icon,desc]=weather(c.weather_code,c.is_day);$('weatherIcon').textContent=icon;$('temp').textContent=temp(c.temperature_2m);$('condition').textContent=desc;$('weatherMeta').textContent='Feels like '+temp(c.apparent_temperature)+(c.wind_speed_10m==null?'':' · Wind '+Math.round(c.wind_speed_10m)+' mph');}
+function renderForecast(w,now=new Date(),returnToNow=false){const d=w.daily,h=w.hourly;const currentHour=currentForecastHour(now);forecastHour=currentHour;
+const today=currentHour.slice(0,10),dayStart=d.time.findIndex(t=>t>=today),todayIndex=d.time.indexOf(today);
+$('sunrise').textContent=todayIndex>=0?timeFromISO(d.sunrise[todayIndex]):'—';$('sunset').textContent=todayIndex>=0?timeFromISO(d.sunset[todayIndex]):'—';
+let start=h.time.findIndex(t=>t>=currentHour);
 const strip=$('hourly'),previousLeft=strip.scrollLeft;
 const previousCards=[...strip.querySelectorAll('.forecast-item')];
 const previousWidth=previousCards[0]?.getBoundingClientRect().width||1;
-const anchor=previousLeft>2?previousCards[Math.round(previousLeft/previousWidth)]?.dataset.hour:null;
-const today=c.time.slice(0,10);
-strip.replaceChildren(...h.time.slice(start,start+48).map((t,i)=>{let j=start+i,[ic,ds]=weather(h.weather_code[j],h.is_day[j]);
+const anchor=!returnToNow&&previousLeft>2?previousCards[Math.round(previousLeft/previousWidth)]?.dataset.hour:null;
+if(start<0){const message=document.createElement('div');message.className='status';message.textContent='Forecast has expired · tap Update to retry';strip.replaceChildren(message)}
+else strip.replaceChildren(...h.time.slice(start,start+48).map((t,i)=>{let j=start+i,[ic,ds]=weather(h.weather_code[j],h.is_day[j]);
 const card=forecastItem(timeFromISO(t),ic,ds,temp(h.temperature_2m[j]),null,h.precipitation_probability[j]);
 const day=document.createElement('span');day.className='forecast-day';day.textContent=t.slice(0,10)===today?'Today':new Date(t.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'});card.prepend(day);card.dataset.hour=t;return card}));
 const cards=[...strip.querySelectorAll('.forecast-item')];
 const anchorIndex=anchor?cards.findIndex(card=>card.dataset.hour===anchor):-1;
 strip.scrollLeft=anchorIndex>=0?anchorIndex*(cards[0]?.getBoundingClientRect().width||0):0;
 updateHourNav();
-$('daily').replaceChildren(...d.time.slice(0,7).map((t,i)=>{let [ic,ds]=weather(d.weather_code[i]);const label=i===0?'Today':new Date(t+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'});return forecastItem(label,ic,ds,temp(d.temperature_2m_max[i]),temp(d.temperature_2m_min[i]),d.precipitation_probability_max[i])}));
+$('daily').replaceChildren(...(dayStart<0?[]:d.time.slice(dayStart,dayStart+7)).map((t,k)=>{const i=dayStart+k;let [ic,ds]=weather(d.weather_code[i]);const label=t===today?'Today':new Date(t+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'});return forecastItem(label,ic,ds,temp(d.temperature_2m_max[i]),temp(d.temperature_2m_min[i]),d.precipitation_probability_max[i])}));
 }
 function renderAQI(a){const v=a.current?.us_aqi;if(v==null)throw Error('Missing AQI');const n=Math.round(v);const bands=[[50,'Good','#64dca1'],[100,'Moderate','#e7ce79'],[150,'Unhealthy for sensitive groups','#f5a66a'],[200,'Unhealthy','#f18a8a'],[300,'Very unhealthy','#c3a1f7'],[Infinity,'Hazardous','#ef9ca7']];const b=bands.find(x=>n<=x[0]);$('aqi').textContent=n;$('aqi').style.color=b[2];$('aqiDetail').textContent=b[1]+' · estimated';}
-async function getJSON(url){const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
-async function refresh(){await Promise.allSettled([getJSON(wxURL).then(w=>{renderWeather(w);weatherUpdated=new Date();wxError=false}).catch(()=>{wxError=true;if(!weatherUpdated)$('condition').textContent='Weather unavailable'}).finally(updateConnection),getJSON(aqURL).then(a=>{renderAQI(a);airUpdated=new Date();aqError=false}).catch(()=>{aqError=true;if(!airUpdated)$('aqiDetail').textContent='Unavailable'}).finally(updateConnection)])}
+async function getJSON(url){const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+async function refresh(force=false){if(refreshing||(!force&&navigator.onLine===false))return;refreshing=true;lastRefreshAttempt=Date.now();$('weatherRefresh').disabled=true;$('weatherRefresh').textContent='Updating…';
+try{await Promise.allSettled([getJSON(wxURL).then(w=>{renderWeather(w);weatherUpdated=new Date();wxError=false}).catch(()=>{wxError=true;if(!weatherUpdated)$('condition').textContent='Weather unavailable'}).finally(updateConnection),getJSON(aqURL).then(a=>{renderAQI(a);airUpdated=new Date();aqError=false}).catch(()=>{aqError=true;if(!airUpdated)$('aqiDetail').textContent='Unavailable'}).finally(updateConnection)])}
+finally{refreshing=false;$('weatherRefresh').disabled=false;$('weatherRefresh').textContent='Update'}}
+function advanceForecast(now=new Date(),returnToNow=false){try{if(latestWeather&&(returnToNow||currentForecastHour(now)!==forecastHour))renderForecast(latestWeather,now,returnToNow)}catch{wxError=true;updateConnection()}}
+function maybeRefresh(woke=false){const elapsed=Date.now()-lastRefreshAttempt;if(elapsed>=(wxError||aqError?60000:woke?120000:600000))refresh()}
 const hourStrip=$('hourly');
 function updateHourNav(){const hasCards=!!hourStrip.querySelector('.forecast-item');const atStart=hourStrip.scrollLeft<=2;const atEnd=hourStrip.scrollLeft>=hourStrip.scrollWidth-hourStrip.clientWidth-2;
-$('hourPrev').disabled=!hasCards||atStart;$('hourNow').disabled=!hasCards||atStart;$('hourNext').disabled=!hasCards||atEnd}
+$('hourPrev').disabled=!hasCards||atStart;$('hourNow').disabled=!hasCards;$('hourNext').disabled=!hasCards||atEnd}
 function moveHours(direction){hourStrip.scrollBy({left:direction*hourStrip.clientWidth,behavior:'smooth'})}
-$('hourPrev').onclick=()=>moveHours(-1);$('hourNext').onclick=()=>moveHours(1);$('hourNow').onclick=()=>hourStrip.scrollTo({left:0,behavior:'smooth'});
+$('hourPrev').onclick=()=>moveHours(-1);$('hourNext').onclick=()=>moveHours(1);$('hourNow').onclick=()=>{advanceForecast(new Date(),true);hourStrip.scrollTo({left:0,behavior:'smooth'});maybeRefresh(true)};$('weatherRefresh').onclick=()=>{advanceForecast(new Date(),true);refresh(true)};
 hourStrip.addEventListener('scroll',updateHourNav,{passive:true});window.addEventListener('resize',updateHourNav);
 hourStrip.addEventListener('keydown',event=>{if(event.key==='Home'){event.preventDefault();hourStrip.scrollTo({left:0,behavior:'smooth'})}else if(event.key==='End'){event.preventDefault();hourStrip.scrollTo({left:hourStrip.scrollWidth,behavior:'smooth'})}});
-refresh();setInterval(refresh,10*60*1000);
+refresh();window.addEventListener('online',()=>refresh(true));window.addEventListener('focus',()=>{advanceForecast();maybeRefresh(true)});
 let mode=storage.get('display-mode','auto');if(!['auto','day','night'].includes(mode))mode='auto';
 const validTime=(v,fallback)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?v:fallback;
 const numberSetting=(key,d,min,max)=>Math.max(min,Math.min(max,Number(storage.get(key,String(d)))||d));
@@ -194,7 +205,7 @@ function updateMode(){const dim=mode==='night'||(mode==='auto'&&nightHours());do
 let lastActivity=Date.now(),blackedOut=false,lastFocus=null;
 function resetIdle(){lastActivity=Date.now()}
 function blackout(){if(blackedOut||ringing||document.querySelector('dialog[open]'))return;lastFocus=document.activeElement;blackedOut=true;document.body.classList.add('blacked-out');document.querySelector('main').inert=true;$('blackoutScreen').hidden=false;$('blackoutScreen').focus({preventScroll:true})}
-function wakeDisplay(){if(blackedOut){blackedOut=false;$('blackoutScreen').hidden=true;document.body.classList.remove('blacked-out');document.querySelector('main').inert=false;if(lastFocus instanceof HTMLElement&&lastFocus.isConnected&&lastFocus.getClientRects().length)lastFocus.focus({preventScroll:true});lastFocus=null}resetIdle()}
+function wakeDisplay(){if(blackedOut){blackedOut=false;$('blackoutScreen').hidden=true;document.body.classList.remove('blacked-out');document.querySelector('main').inert=false;if(lastFocus instanceof HTMLElement&&lastFocus.isConnected&&lastFocus.getClientRects().length)lastFocus.focus({preventScroll:true});lastFocus=null;advanceForecast(new Date(),true);maybeRefresh(true)}resetIdle()}
 $('blackoutNow').onclick=blackout;$('blackoutScreen').onclick=wakeDisplay;
 for(const event of ['pointerdown','pointermove','wheel','keydown','touchstart'])document.addEventListener(event,resetIdle,{passive:true});
 $('calendarFrame').addEventListener('pointerenter',resetIdle);window.addEventListener('blur',resetIdle);
@@ -210,7 +221,7 @@ $('settingsSave').onclick=()=>{saveSettings();$('displayDialog').close();if(idle
 let wakeLock=null,wakeWanted=storage.get('wake-wanted','yes')==='yes',wakePending=false,lastWakeTry=0;
 async function acquireWake(){if(!wakeWanted||wakeLock||wakePending||document.hidden)return;wakePending=true;lastWakeTry=Date.now();try{if(!navigator.wakeLock)throw Error('unsupported');const lock=await navigator.wakeLock.request('screen');if(!wakeWanted){await lock.release();return}wakeLock=lock;$('wakeStatus').textContent='Screen wake lock active · keep plugged in';$('awake').textContent='Screen awake';lock.addEventListener('release',()=>{if(wakeLock===lock)wakeLock=null;$('awake').textContent='Keep screen awake';$('wakeStatus').textContent='Wake lock released · retrying while visible'});}catch{$('wakeStatus').textContent='Wake lock unavailable · use ChromeOS Keep display on';}finally{wakePending=false}}
 $('awake').onclick=async()=>{if(wakeWanted&&(wakeLock||wakePending)){wakeWanted=false;storage.set('wake-wanted','no');if(wakeLock)await wakeLock.release();$('wakeStatus').textContent='Wake lock off · keep ChromeOS awake for alarm';$('awake').textContent='Keep screen awake'}else{wakeWanted=true;storage.set('wake-wanted','yes');await acquireWake()}};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){resetIdle();acquireWake();tick()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){resetIdle();acquireWake();advanceForecast();maybeRefresh(true);tick()}});
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{$('wakeStatus').textContent='Use your Chromebook full-screen key instead.'}};
 document.addEventListener('fullscreenchange',()=>$('fullscreen').textContent=document.fullscreenElement?'Exit full screen':'Full screen');
 $('alarmTime').value=storage.get('alarm-time','06:10');
@@ -228,7 +239,7 @@ $('test').onclick=async()=>{if(await unlock())startRing(true)};
 $('delayedTest').onclick=async()=>{if(!await unlock()){$('lastAlarm').textContent='Audio unavailable. Check volume and try again.';return}saveSettings();testAt=new Date(Date.now()+60000);$('displayDialog').close();wakeWanted=true;storage.set('wake-wanted','yes');acquireWake();status();if(!ringing)blackout();};
 $('arm').onclick=async()=>{if(armed){armed=false;snoozeAt=null;nextAlarm=null;$('arm').textContent='Enable alarm';if(ringing)stopRing(false);status();return}if(!$('alarmTime').value){setAlarmStatus('Select a valid alarm time.');return}if(!await unlock())return;armed=true;scheduleNext();$('arm').textContent='Disable alarm';wakeWanted=true;storage.set('wake-wanted','yes');acquireWake();status()};
 $('alarmTime').onchange=()=>{storage.set('alarm-time',$('alarmTime').value);if(armed){snoozeAt=null;scheduleNext();status()}};
-function tick(){let now=new Date();$('clock').textContent=now.getHours()%12||12;$('clock').append(':'+pad(now.getMinutes()));const am=document.createElement('span');am.className='ampm';am.textContent=now.getHours()<12?'AM':'PM';$('clock').append(am);$('date').textContent=now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});updateMode();
+function tick(){let now=new Date();$('clock').textContent=now.getHours()%12||12;$('clock').append(':'+pad(now.getMinutes()));const am=document.createElement('span');am.className='ampm';am.textContent=now.getHours()<12?'AM':'PM';$('clock').append(am);$('date').textContent=now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});updateMode();advanceForecast(now);maybeRefresh();
 if(armed){if(nextAlarm&&now>=nextAlarm){snoozeAt=null;scheduleNext(now);startRing()}else if(snoozeAt&&now>=snoozeAt){snoozeAt=null;startRing()}}
 if(testAt&&now>=testAt){testAt=null;if(!ringing)startRing(true)}
 if(wakeWanted&&!wakeLock&&Date.now()-lastWakeTry>30000)acquireWake();checkIdle(now)}
