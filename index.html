@@ -62,11 +62,28 @@ dialog{border:1px solid var(--line);border-radius:24px;background:var(--surface)
 #calendarMessage{min-height:1.2em;color:var(--muted);font-size:.85rem}
 .calendar-small-time{font-size:1rem;color:var(--muted);font-variant-numeric:tabular-nums}
 @media(max-width:820px){.view-nav{order:3;width:100%;justify-content:center}.calendar-panel{padding:12px}}
+
+/* Bedside display controls */
+#brightnessShade{position:fixed;inset:0;background:#000;opacity:0;z-index:900;pointer-events:none;transition:opacity .25s}
+#blackoutScreen{position:fixed;inset:0;z-index:1000;width:100%;height:100%;border:0;border-radius:0;padding:0;background:#000;color:#000;cursor:pointer;touch-action:manipulation;outline:none!important}
+body.blacked-out{overflow:hidden;background:#000}
+#displayDialog{width:min(94vw,520px);max-width:none;max-height:90dvh;overflow:auto;text-align:left;padding:22px}
+#displayDialog h2{font-size:1.4rem;margin-bottom:15px}
+#displayDialog h3{font-size:.95rem;margin:17px 0 8px}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:9px 0}
+.setting-row label{font-size:.9rem;color:var(--muted)}
+.setting-row select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px;max-width:58%}
+.setting-row input[type=range]{padding:0;width:42%;accent-color:var(--accent)}
+.setting-row input[type=time]{padding:7px}
+.setting-row output{min-width:40px;text-align:right}
+.setting-note{font-size:.76rem;color:var(--muted);margin:8px 0}
+#displayDialog .controls{justify-content:flex-end;margin-top:12px}
+#ringDialog{min-width:min(90vw,340px)}
 </style>
 </head>
 <body>
 <main>
-<header id="pageHeader"><div><div class="city">Philadelphia, PA</div><div class="sub" id="connection">Connecting to weather…</div></div><nav class="view-nav" aria-label="Dashboard pages"><button id="weatherTab" aria-pressed="true">Weather</button><button id="calendarTab" aria-pressed="false">Calendar</button><span class="swipe-label" title="Swipe here to change pages">⇆ Swipe here</span></nav><div class="controls"><button id="mode" title="Switch display brightness">Display: Auto</button><button id="awake">Keep screen awake</button><button id="fullscreen">Full screen</button></div></header>
+<header id="pageHeader"><div><div class="city">Philadelphia, PA</div><div class="sub" id="connection">Connecting to weather…</div></div><nav class="view-nav" aria-label="Dashboard pages"><button id="weatherTab" aria-pressed="true">Weather</button><button id="calendarTab" aria-pressed="false">Calendar</button><span class="swipe-label" title="Swipe here to change pages">⇆ Swipe here</span></nav><div class="controls"><button id="mode" title="Display and alarm settings">Display</button><button id="blackoutNow" title="Black out until tapped">Blackout</button><button id="awake">Keep screen awake</button><button id="fullscreen">Full screen</button></div></header>
 <div id="weatherView" class="weather-view"><section class="top">
 <article class="panel"><div class="clock" id="clock">--:--</div><div class="date" id="date">—</div>
 <div class="alarm"><label for="alarmTime">Daily alarm</label><input type="time" id="alarmTime" value="06:10" aria-label="Daily alarm time"><button class="primary" id="arm">Enable alarm</button><button id="test">Test sound</button></div><div class="alarmstatus" id="alarmStatus" role="status">Alarm off • enable each time you open the dashboard.</div></article>
@@ -86,6 +103,24 @@ dialog{border:1px solid var(--line);border-radius:24px;background:var(--surface)
 </section>
 <footer><div class="status">Weather & modeled air quality: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> / <a href="https://atmosphere.copernicus.eu/" target="_blank" rel="noopener">CAMS</a>. Temperatures in °F.</div><div class="status" id="wakeStatus">Keep Chromebook plugged in for overnight use.</div></footer>
 </main>
+<div id="brightnessShade" aria-hidden="true"></div><button id="blackoutScreen" aria-label="Tap to wake the dashboard" hidden></button>
+<dialog id="displayDialog">
+<h2>Bedside settings</h2>
+<div class="setting-row"><label for="idleTimeout">Blackout after inactivity</label><select id="idleTimeout"><option value="0">Never</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select></div>
+<div class="setting-row"><label for="blackoutSchedule">Automatic blackout</label><select id="blackoutSchedule"><option value="always">All day</option><option value="night">Night only</option></select></div>
+<p class="setting-note">Tap anywhere on the black screen to wake it. The dashboard stays running; this does not turn off the physical backlight.</p>
+<h3>Brightness</h3>
+<div class="setting-row"><label for="displayMode">Display mode</label><select id="displayMode"><option value="auto">Auto</option><option value="day">Day</option><option value="night">Night</option></select></div>
+<div class="setting-row"><label for="nightStart">Night starts</label><input id="nightStart" type="time"></div>
+<div class="setting-row"><label for="nightEnd">Night ends</label><input id="nightEnd" type="time"></div>
+<div class="setting-row"><label for="nightBrightness">Night screen brightness</label><input id="nightBrightness" type="range" min="15" max="100" step="5"><output id="nightBrightnessValue"></output></div>
+<h3>Alarm</h3>
+<div class="setting-row"><label for="alarmVolume">Alarm sound level</label><input id="alarmVolume" type="range" min="10" max="100" step="5"><output id="alarmVolumeValue"></output></div>
+<div class="setting-row"><label>Scheduled test (blackout + alarm)</label><button id="delayedTest">Test in 1 min</button></div>
+<p class="setting-note" id="lastAlarm">Last alarm: none recorded.</p>
+<p class="setting-note">Keep this tab visible, plugged in, and Chromebook awake. Enable the daily alarm after a reload; use a backup until overnight testing passes.</p>
+<div class="controls"><button id="settingsCancel">Cancel</button><button id="settingsSave" class="primary">Save settings</button></div>
+</dialog>
 <dialog id="calendarDialog"><h2>Connect Google Calendar</h2><p>In Google Calendar, open Settings, select your calendar, then Integrate calendar. Copy the Embed code (or its calendar.google.com embed URL). Do not use a secret iCal address.</p><label for="calendarInput">Google Calendar embed code or URL</label><textarea id="calendarInput" placeholder="Paste your Google Calendar embed code here" spellcheck="false"></textarea><p id="calendarMessage" role="status"></p><div class="controls"><button id="calendarSave" class="primary">Save calendar</button><button id="calendarCancel">Cancel</button><button id="calendarRemove">Remove calendar</button></div></dialog>
 <dialog id="ringDialog"><h2 id="ringTitle">Time to wake up!</h2><p id="ringText">Your daily alarm is ringing.</p><div class="controls"><button class="primary" id="stop">Stop</button><button id="snooze">Snooze 5 min</button></div></dialog>
 <script>
@@ -147,30 +182,56 @@ hourStrip.addEventListener('scroll',updateHourNav,{passive:true});window.addEven
 hourStrip.addEventListener('keydown',event=>{if(event.key==='Home'){event.preventDefault();hourStrip.scrollTo({left:0,behavior:'smooth'})}else if(event.key==='End'){event.preventDefault();hourStrip.scrollTo({left:hourStrip.scrollWidth,behavior:'smooth'})}});
 refresh();setInterval(refresh,10*60*1000);
 let mode=storage.get('display-mode','auto');if(!['auto','day','night'].includes(mode))mode='auto';
-function updateMode(){const h=new Date().getHours();document.body.classList.toggle('dim',mode==='night'||(mode==='auto'&&(h>=21||h<6)));$('mode').textContent='Display: '+mode[0].toUpperCase()+mode.slice(1);}
-$('mode').onclick=()=>{mode={auto:'day',day:'night',night:'auto'}[mode];storage.set('display-mode',mode);updateMode()};
-let wakeLock=null,wakeWanted=false;
-async function acquireWake(){if(!wakeWanted||wakeLock||document.hidden)return;try{if(!navigator.wakeLock)throw Error('unsupported');wakeLock=await navigator.wakeLock.request('screen');$('wakeStatus').textContent='Screen wake lock active · keep plugged in';$('awake').textContent='Screen awake';wakeLock.addEventListener('release',()=>{wakeLock=null;$('awake').textContent='Keep screen awake';$('wakeStatus').textContent='Wake lock released · keep Chromebook awake in settings' });}catch{$('wakeStatus').textContent='Wake lock unavailable · change ChromeOS power settings';}}
-$('awake').onclick=async()=>{if(wakeLock){wakeWanted=false;await wakeLock.release()}else{wakeWanted=true;await acquireWake()}};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)acquireWake()});
+const validTime=(v,fallback)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v)?v:fallback;
+const numberSetting=(key,d,min,max)=>Math.max(min,Math.min(max,Number(storage.get(key,String(d)))||d));
+let idleSeconds=Number(storage.get('bedside-idle','30'));if(![0,15,30,60,120,300].includes(idleSeconds))idleSeconds=30;
+let blackoutSchedule=storage.get('bedside-schedule','always')==='night'?'night':'always';
+let nightStart=validTime(storage.get('night-start','21:00'),'21:00'),nightEnd=validTime(storage.get('night-end','06:10'),'06:10');
+let nightBrightness=numberSetting('night-brightness',45,15,100),alarmVolume=numberSetting('alarm-volume',80,10,100);
+const minutesOf=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
+function nightHours(now=new Date()){const m=now.getHours()*60+now.getMinutes(),a=minutesOf(nightStart),b=minutesOf(nightEnd);return a===b?false:a<b?m>=a&&m<b:m>=a||m<b}
+function updateMode(){const dim=mode==='night'||(mode==='auto'&&nightHours());document.body.classList.toggle('dim',dim);$('brightnessShade').style.opacity=dim?String(1-nightBrightness/100):'0';$('mode').textContent='Display: '+mode[0].toUpperCase()+mode.slice(1)}
+let lastActivity=Date.now(),blackedOut=false,lastFocus=null;
+function resetIdle(){lastActivity=Date.now()}
+function blackout(){if(blackedOut||ringing||document.querySelector('dialog[open]'))return;lastFocus=document.activeElement;blackedOut=true;document.body.classList.add('blacked-out');document.querySelector('main').inert=true;$('blackoutScreen').hidden=false;$('blackoutScreen').focus({preventScroll:true})}
+function wakeDisplay(){if(blackedOut){blackedOut=false;$('blackoutScreen').hidden=true;document.body.classList.remove('blacked-out');document.querySelector('main').inert=false;if(lastFocus instanceof HTMLElement&&lastFocus.isConnected&&lastFocus.getClientRects().length)lastFocus.focus({preventScroll:true});lastFocus=null}resetIdle()}
+$('blackoutNow').onclick=blackout;$('blackoutScreen').onclick=wakeDisplay;
+for(const event of ['pointerdown','pointermove','wheel','keydown','touchstart'])document.addEventListener(event,resetIdle,{passive:true});
+$('calendarFrame').addEventListener('pointerenter',resetIdle);window.addEventListener('blur',resetIdle);
+for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',resetIdle);
+function checkIdle(now){if(!blackedOut&&!ringing&&idleSeconds>0&&!document.hidden&&!document.querySelector('dialog[open]')&&(blackoutSchedule==='always'||nightHours(now))&&now.getTime()-lastActivity>=idleSeconds*1000)blackout()}
+function populateSettings(){$('idleTimeout').value=String(idleSeconds);$('blackoutSchedule').value=blackoutSchedule;$('displayMode').value=mode;$('nightStart').value=nightStart;$('nightEnd').value=nightEnd;$('nightBrightness').value=nightBrightness;$('alarmVolume').value=alarmVolume;updateSliderLabels();$('lastAlarm').textContent='Last alarm: '+storage.get('last-alarm','none recorded.')}
+function updateSliderLabels(){$('nightBrightnessValue').textContent=$('nightBrightness').value+'%';$('alarmVolumeValue').textContent=$('alarmVolume').value+'%'}
+$('nightBrightness').oninput=updateSliderLabels;$('alarmVolume').oninput=updateSliderLabels;
+$('mode').onclick=()=>{populateSettings();$('displayDialog').showModal()};
+$('settingsCancel').onclick=()=>$('displayDialog').close();
+function saveSettings(){idleSeconds=Number($('idleTimeout').value);blackoutSchedule=$('blackoutSchedule').value;mode=$('displayMode').value;nightStart=validTime($('nightStart').value,nightStart);nightEnd=validTime($('nightEnd').value,nightEnd);nightBrightness=Number($('nightBrightness').value);alarmVolume=Number($('alarmVolume').value);for(const [k,v] of Object.entries({'bedside-idle':idleSeconds,'bedside-schedule':blackoutSchedule,'display-mode':mode,'night-start':nightStart,'night-end':nightEnd,'night-brightness':nightBrightness,'alarm-volume':alarmVolume}))storage.set(k,String(v));updateMode();resetIdle()}
+$('settingsSave').onclick=()=>{saveSettings();$('displayDialog').close();if(idleSeconds){wakeWanted=true;storage.set('wake-wanted','yes');acquireWake()}};
+let wakeLock=null,wakeWanted=storage.get('wake-wanted','yes')==='yes',wakePending=false,lastWakeTry=0;
+async function acquireWake(){if(!wakeWanted||wakeLock||wakePending||document.hidden)return;wakePending=true;lastWakeTry=Date.now();try{if(!navigator.wakeLock)throw Error('unsupported');const lock=await navigator.wakeLock.request('screen');if(!wakeWanted){await lock.release();return}wakeLock=lock;$('wakeStatus').textContent='Screen wake lock active · keep plugged in';$('awake').textContent='Screen awake';lock.addEventListener('release',()=>{if(wakeLock===lock)wakeLock=null;$('awake').textContent='Keep screen awake';$('wakeStatus').textContent='Wake lock released · retrying while visible'});}catch{$('wakeStatus').textContent='Wake lock unavailable · use ChromeOS Keep display on';}finally{wakePending=false}}
+$('awake').onclick=async()=>{if(wakeWanted&&(wakeLock||wakePending)){wakeWanted=false;storage.set('wake-wanted','no');if(wakeLock)await wakeLock.release();$('wakeStatus').textContent='Wake lock off · keep ChromeOS awake for alarm';$('awake').textContent='Keep screen awake'}else{wakeWanted=true;storage.set('wake-wanted','yes');await acquireWake()}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){resetIdle();acquireWake();tick()}});
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{$('wakeStatus').textContent='Use your Chromebook full-screen key instead.'}};
 document.addEventListener('fullscreenchange',()=>$('fullscreen').textContent=document.fullscreenElement?'Exit full screen':'Full screen');
 $('alarmTime').value=storage.get('alarm-time','06:10');
-let audio=null,armed=false,nextAlarm=null,snoozeAt=null,ringing=false,ringInterval=null,ringTimeout=null,testMode=false;
+let audio=null,armed=false,nextAlarm=null,snoozeAt=null,ringing=false,ringInterval=null,ringTimeout=null,testMode=false,testAt=null;
 function scheduleNext(now=new Date()){const [h,m]=$('alarmTime').value.split(':').map(Number);if(!Number.isFinite(h)||!Number.isFinite(m)){nextAlarm=null;return}let target=new Date(now);target.setHours(h,m,0,0);if(target<=now)target.setDate(target.getDate()+1);nextAlarm=target}
 function setAlarmStatus(msg){$('alarmStatus').textContent=msg}
-function status(){if(ringing)return;if(!armed){setAlarmStatus('Alarm off · enable each time you open the dashboard.');return}let t=snoozeAt||nextAlarm;setAlarmStatus(t?(snoozeAt?'Snoozed until ':'Alarm set for ')+t.toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'})+' · keep this tab open and sound on':'Select an alarm time.')}
-async function unlock(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();await audio.resume();if(audio.state!=='running')throw Error('suspended');return true}catch{setAlarmStatus('Sound unavailable. Check browser audio permissions and try again.');return false}}
-function beep(){if(!audio||audio.state!=='running')return;const t=audio.currentTime;[0,.20,.40].forEach((offset,i)=>{const osc=audio.createOscillator(),gain=audio.createGain();osc.type='sine';osc.frequency.value=i===2?880:660;gain.gain.setValueAtTime(0,t+offset);gain.gain.linearRampToValueAtTime(.20,t+offset+.03);gain.gain.exponentialRampToValueAtTime(.001,t+offset+.17);osc.connect(gain).connect(audio.destination);osc.start(t+offset);osc.stop(t+offset+.19)})}
-function startRing(test=false){if(ringing)return;ringing=true;testMode=test;$('ringTitle').textContent=test?'Alarm sound test':'Time to wake up!';$('ringText').textContent=test?'This is how your alarm will sound.':'Your alarm is ringing.';$('snooze').hidden=test;$('ringDialog').showModal();beep();ringInterval=setInterval(beep,1400);ringTimeout=setTimeout(()=>stopRing(false),test?10000:10*60000)}
-function stopRing(snooze){clearInterval(ringInterval);clearTimeout(ringTimeout);ringing=false;if(snooze&&!testMode&&armed)snoozeAt=new Date(Date.now()+5*60000);if($('ringDialog').open)$('ringDialog').close();status()}
+function status(){if(ringing)return;let msg;if(!armed)msg='Alarm off · enable each time you open the dashboard.';else{let t=snoozeAt||nextAlarm;msg=t?(snoozeAt?'Snoozed until ':'Alarm set for ')+t.toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'})+' · keep this tab open and sound on':'Select an alarm time.';if(audio?.state!=='running')msg+=' · Sound inactive: tap Enable/Test to restore.'}if(testAt)msg+=' · Test at '+testAt.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'});setAlarmStatus(msg)}
+async function unlock(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();await audio.resume();if(audio.state!=='running')throw Error('suspended');audio.onstatechange=status;return true}catch{setAlarmStatus('Sound unavailable. Check browser audio permissions and try again.');return false}}
+function beep(){if(!audio)return;if(audio.state!=='running'){audio.resume().catch(()=>{});return}const t=audio.currentTime;[0,.20,.40].forEach((offset,i)=>{const osc=audio.createOscillator(),gain=audio.createGain();osc.type='sine';osc.frequency.value=i===2?880:660;gain.gain.setValueAtTime(0,t+offset);gain.gain.linearRampToValueAtTime(.40*alarmVolume/100,t+offset+.03);gain.gain.exponentialRampToValueAtTime(.001,t+offset+.17);osc.connect(gain).connect(audio.destination);osc.start(t+offset);osc.stop(t+offset+.19)})}
+function startRing(test=false){if(ringing){if(!test&&testMode)stopRing(false);else return}wakeDisplay();ringing=true;testMode=test;for(const d of document.querySelectorAll('dialog[open]'))if(d.id!=='ringDialog')d.close();$('ringTitle').textContent=test?'Alarm sound test':'Time to wake up!';$('ringText').textContent=test?'Test alarm triggered.':'Your daily alarm is ringing.';$('snooze').hidden=test;$('ringDialog').showModal();storage.set('last-alarm',new Date().toLocaleString()+' · '+(test?'test':'daily')+' triggered'+(audio?.state==='running'?' (audio active)':' (audio not active)'));beep();ringInterval=setInterval(beep,1400);ringTimeout=setTimeout(()=>stopRing(false),test?10000:10*60000)}
+function stopRing(snooze){clearInterval(ringInterval);clearTimeout(ringTimeout);ringing=false;if(snooze&&!testMode&&armed)snoozeAt=new Date(Date.now()+5*60000);if($('ringDialog').open)$('ringDialog').close();resetIdle();status()}
 $('ringDialog').addEventListener('cancel',e=>{e.preventDefault();stopRing(false)});
 $('stop').onclick=()=>stopRing(false);$('snooze').onclick=()=>stopRing(true);
 $('test').onclick=async()=>{if(await unlock())startRing(true)};
-$('arm').onclick=async()=>{if(armed){armed=false;snoozeAt=null;nextAlarm=null;$('arm').textContent='Enable alarm';if(ringing)stopRing(false);status();return}if(!$('alarmTime').value){setAlarmStatus('Select a valid alarm time.');return}if(!await unlock())return;armed=true;scheduleNext();$('arm').textContent='Disable alarm';wakeWanted=true;acquireWake();status()};
+$('delayedTest').onclick=async()=>{if(!await unlock()){$('lastAlarm').textContent='Audio unavailable. Check volume and try again.';return}saveSettings();testAt=new Date(Date.now()+60000);$('displayDialog').close();wakeWanted=true;storage.set('wake-wanted','yes');acquireWake();status();if(!ringing)blackout();};
+$('arm').onclick=async()=>{if(armed){armed=false;snoozeAt=null;nextAlarm=null;$('arm').textContent='Enable alarm';if(ringing)stopRing(false);status();return}if(!$('alarmTime').value){setAlarmStatus('Select a valid alarm time.');return}if(!await unlock())return;armed=true;scheduleNext();$('arm').textContent='Disable alarm';wakeWanted=true;storage.set('wake-wanted','yes');acquireWake();status()};
 $('alarmTime').onchange=()=>{storage.set('alarm-time',$('alarmTime').value);if(armed){snoozeAt=null;scheduleNext();status()}};
 function tick(){let now=new Date();$('clock').textContent=now.getHours()%12||12;$('clock').append(':'+pad(now.getMinutes()));const am=document.createElement('span');am.className='ampm';am.textContent=now.getHours()<12?'AM':'PM';$('clock').append(am);$('date').textContent=now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});updateMode();
-if(armed){if(snoozeAt&&now>=snoozeAt){snoozeAt=null;startRing()}else if(nextAlarm&&now>=nextAlarm){scheduleNext(now);startRing()}}}
+if(armed){if(nextAlarm&&now>=nextAlarm){snoozeAt=null;scheduleNext(now);startRing()}else if(snoozeAt&&now>=snoozeAt){snoozeAt=null;startRing()}}
+if(testAt&&now>=testAt){testAt=null;if(!ringing)startRing(true)}
+if(wakeWanted&&!wakeLock&&Date.now()-lastWakeTry>30000)acquireWake();checkIdle(now)}
 // Calendar configuration is browser-local; only a validated Google embed URL can be loaded.
 function parseCalendarEmbed(input){
  let raw=String(input||'').trim();if(!raw)return null;
@@ -216,7 +277,7 @@ document.addEventListener('wheel',e=>{if(!gestureAllowed(e.target)||Math.abs(e.d
  if(Math.abs(wheelDistance)>65){gestureSwitch(-wheelDistance);wheelDistance=0}
 },{passive:false});
 function syncCalendarClock(){const now=new Date();$('calendarClock').textContent=displayTime(now.getHours(),now.getMinutes())+(armed?' · Alarm on':' · Alarm off')}
-tick();syncCalendarClock();setInterval(()=>{tick();syncCalendarClock()},1000);
+tick();syncCalendarClock();acquireWake();setInterval(()=>{tick();syncCalendarClock()},1000);
 </script>
 </body>
 </html>
